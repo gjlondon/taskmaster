@@ -29,7 +29,18 @@ if [ "$MAX" -gt 0 ] && [ "$COUNT" -ge "$MAX" ]; then
   exit 0
 fi
 
-# --- transcript analysis ---
+# --- single-fire gate ---
+# The hook's entire value is the first-fire checklist prompt. If the agent saw
+# the checklist (stop_hook_active=true) and still tries to stop, either the
+# work is done or the agent can't act on the prompt — re-firing won't help.
+# Transcript grepping is unreliable for repeated gating because the hook's own
+# output contaminates the transcript, causing false-positive matches.
+if [ "$STOP_HOOK_ACTIVE" = "true" ]; then
+  rm -f "$COUNTER_FILE"
+  exit 0
+fi
+
+# --- transcript analysis (first fire only) ---
 HAS_INCOMPLETE_SIGNALS=false
 
 if [ -f "$TRANSCRIPT" ]; then
@@ -43,14 +54,6 @@ if [ -f "$TRANSCRIPT" ]; then
   # Check for recent errors in tool results
   if echo "$TAIL" | grep -qi '"is_error":\s*true' 2>/dev/null; then
     HAS_INCOMPLETE_SIGNALS=true
-  fi
-
-  # If the hook already fired once (stop_hook_active=true) and there are no
-  # incomplete signals, the agent has had a chance to review and chose to stop
-  # again — that means it genuinely believes it's done. Allow the stop.
-  if [ "$STOP_HOOK_ACTIVE" = "true" ] && [ "$HAS_INCOMPLETE_SIGNALS" = false ]; then
-    rm -f "$COUNTER_FILE"
-    exit 0
   fi
 fi
 
