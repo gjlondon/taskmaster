@@ -4,12 +4,12 @@ A stop hook for [Claude Code](https://docs.anthropic.com/en/docs/claude-code) th
 
 ## How It Works
 
-1. **Agent tries to stop** — the stop hook fires.
+1. **Agent tries to stop** — the stop hook fires once.
 2. **Transcript check** — the hook scans recent transcript for incomplete tasks or errors.
 3. **Agent is prompted** to verify: original requests addressed, plan steps completed, tasks resolved, errors fixed, no loose ends.
-4. **If work remains**, the agent continues working. If truly done, the agent confirms and the hook allows the stop on the next cycle.
+4. **If work remains**, the agent continues working. On the next stop attempt, the hook recognizes it already fired (`stop_hook_active=true`) and allows the stop unconditionally.
 
-The prompt respects user intent — if the user explicitly changed their mind, withdrew a request, or said to skip something, those items are treated as resolved.
+The hook is **single-fire by design**. Its value is the checklist prompt — if the agent sees the checklist and still tries to stop, either the work is done or re-firing won't help. The prompt respects user intent — if the user explicitly changed their mind, withdrew a request, or said to skip something, those items are treated as resolved.
 
 ## Install
 
@@ -72,16 +72,13 @@ export TASKMASTER_MAX=1    # minimal — one review pass then allow stop
 
 ## How the stop logic works
 
-On each stop attempt, the hook evaluates two things:
+The hook is single-fire with a safety-net counter:
 
-1. **Counter** — how many times it has already blocked in this session (capped at `TASKMASTER_MAX`, or uncapped if `0`).
-2. **Transcript signals** — scans the last 50 lines of the session transcript for pending/in-progress tasks or tool errors.
+1. **Counter guard** — if the counter reaches `TASKMASTER_MAX`, allow stop (hard cap, default 10). This is a fallback safety net that should rarely activate.
+2. **Single-fire gate** — if `stop_hook_active=true` (the hook already fired this cycle), allow stop unconditionally. This is the normal exit path.
+3. **Transcript analysis** — on the first fire only, scans the last 50 lines for pending/in-progress tasks or tool errors to add context to the checklist prompt.
 
-The hook **allows** the agent to stop when:
-- The counter reaches `TASKMASTER_MAX` (hard cap), OR
-- The hook already fired once (`stop_hook_active=true`) AND no incomplete signals are found in the transcript (the agent reviewed its work and there's nothing left).
-
-The hook **blocks** (forces continuation) otherwise, sending the agent a checklist prompt to re-examine its work.
+The hook **blocks** on first fire, sending the agent a checklist prompt. On second fire, it exits immediately.
 
 ## Requirements
 
